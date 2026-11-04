@@ -24,6 +24,7 @@
   };
   const CALIB = (MANIFEST && MANIFEST.calibration) || DEFAULT_CALIB;
   const TIE = CALIB.tie ?? 0.5;
+  const THEMES = (MANIFEST && MANIFEST.themes) || [];
 
   function interp(xs, ys, x) {
     if (x <= xs[0]) return ys[0];
@@ -34,11 +35,41 @@
     return ys[i] + t * (ys[i + 1] - ys[i]);
   }
 
-  // Any rating is fine: values are interpolated and clamped at the ends.
-  function strictness(rating) {
+  function ratingToBandIdx(rating) {
+    // Map rating to band index (bands are 400, 500, ..., 2500)
+    const band = Math.round((rating - 400) / 100);
+    return Math.max(0, Math.min(band, CALIB.bands.length - 1));
+  }
+
+  // Theme-aware strictness: uses per-theme calibration if available
+  // themes: array of theme indices [0, 5, 7, ...]
+  function strictness(rating, themes) {
+    let n = CALIB.n ? interp(CALIB.bands, CALIB.n, rating) : 12;
+    let cap = CALIB.cap ? interp(CALIB.bands, CALIB.cap, rating) : 9;
+
+    // If we have per-theme calibration and themes, use the average of them
+    if (CALIB.themes && themes && themes.length > 0) {
+      const bandIdx = ratingToBandIdx(rating);
+      let themeN = 0, themeCapSum = 0, themeCount = 0;
+
+      for (const themeIdx of themes) {
+        const theme = CALIB.themes[themeIdx];
+        if (theme && theme.n && theme.cap) {
+          themeN += theme.n[bandIdx] || theme.n[theme.n.length - 1];
+          themeCapSum += theme.cap[bandIdx] || theme.cap[theme.cap.length - 1];
+          themeCount++;
+        }
+      }
+
+      if (themeCount > 0) {
+        n = themeN / themeCount;
+        cap = themeCapSum / themeCount;
+      }
+    }
+
     return {
-      n: Math.max(1, Math.round(interp(CALIB.bands, CALIB.n, rating))),
-      cap: interp(CALIB.bands, CALIB.cap, rating),
+      n: Math.max(1, Math.round(n)),
+      cap: cap,
     };
   }
 
@@ -48,8 +79,9 @@
   }
 
   // moves: [[uci, cp, mate]] best first -> [{uci, cp, mate, loss, rank, ok}]
-  function grade(moves, rating) {
-    const { n, cap } = strictness(rating);
+  // themes: optional array of theme indices for per-theme strictness
+  function grade(moves, rating, themes) {
+    const { n, cap } = strictness(rating, themes);
     const w = moves.map(([, cp, mate]) => winPct(cp, mate));
     const w0 = Math.max(...w);
     return moves.map(([uci, cp, mate], i) => {
@@ -227,7 +259,7 @@
     let out = [];
     for (const [dist, row] of byDist) {
       if (out.length >= MIN_SUPPLY && dist > out.window) break;
-      const g = grade(row[6], rating);
+      const g = grade(row[6], rating, row[5]);
       const acceptable = g.filter((m) => m.ok).length;
       const legal = Math.max(row[6].length, legalCount(row[1]));
       if (acceptable / legal > 0.5) continue;
@@ -505,8 +537,8 @@
     current.answered = true;
     current.userUci = userUci;
     selected = null;
-    const graded = grade(row[6], rating);
-    const { n, cap } = strictness(rating);
+    const graded = grade(row[6], rating, row[5]);
+    const { n, cap } = strictness(rating, row[5]);
     const mine = userUci ? graded.find((g) => g.uci === userUci) : null;
     const outcome = !userUci ? "skip" : mine && mine.rank === 1 ? "best" : mine && mine.ok ? "good" : "bad";
     const acceptable = graded.filter((g) => g.ok);

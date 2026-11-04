@@ -1,37 +1,23 @@
 #!/usr/bin/env python3
 """
-Fit, per rating band, what "good enough" means, from real games.
+Fit, per rating band and theme, what "good enough" means, from real games.
 
-Definition: a move is good enough at a rating if it is better than the worst
-(1 - COVERAGE) of the moves real players of that band actually play, both by
-rank and by cost. So at 500 almost anything that is not a blunder passes,
-while at 2000+ only near-best moves do, because strong players' own moves
-are that good.
+For each theme (game phase like K+P endgame, middlegame, etc.) and rating band,
+finds the threshold where playing at rank <= n beats what opponents of that
+rating actually play.
 
  loss      = win% of the best move - win% of the move, in points (Lichess
              centipawn -> win% curve), measured at the labeling depth
  rank      = 1 + number of moves that are better by more than TIE points
              (near-equal moves share a rank)
- n(band)   = smallest n such that COVERAGE of real moves have rank <= n
- cap(band) = COVERAGE quantile of the real moves' loss; it also stops the
-             rank rule from accepting a queen blunder when few moves are legal
+ n(band, theme) = smallest n such that COVERAGE of real moves have rank <= n
+ cap(band, theme) = COVERAGE quantile of the real moves' loss
 
-COVERAGE = 0.8 reproduces the rule of thumb (n about 12 at 1000, 7 at 1500,
-4-5 at 2000, 3-4 at 2500) from real data; it is a design choice, not a
-measurement. For reference the script also prints n_mean, the largest n for
-which playing uniformly among the top n loses no more per move than real
-players do. That "beats its peer on average" test is much stricter (n of
-2-5), because averages are dominated by small errors.
+COVERAGE = 0.8: the threshold where real players' moves cluster. n and cap
+are made monotone in rating per theme: stronger players never get looser
+standards.
 
-Samples use human positions from bands within +-200, kernel-weighted. n and
-cap are made monotone in rating (pool adjacent violators): stronger players
-are never held to a looser standard.
-
-Also computes per band and theme the share of real moves that are
-acceptable, which the trainer uses as "what a typical player manages" to
-decide where you are weak.
-
-Writes data/best_calibration.json (read by bm.export).
+Writes data/best_calibration.json with per-theme calibration.
 Usage: python3 -m bm.calibrate
 """
 
@@ -119,31 +105,68 @@ def main():
         sys.exit(1)
     print(f"{len(samples)} human positions")
 
-    raw_n, raw_cap, raw_lh, raw_nmean, weight = [], [], [], [], []
+    # Per-theme calibration: for each theme, compute n and cap per band
+    theme_calibration = {}
+
+    for theme_idx, theme_name in enumerate(THEMES):
+        print(f"\n{theme_name}:")
+
+        # Filter samples to only those with this theme
+        theme_samples = [s for s in samples if theme_idx in s["themes"]]
+        if len(theme_samples) < 50:
+            print(f"  Only {len(theme_samples)} positions with this theme, skipping")
+            continue
+
+        raw_n, raw_cap, weight = [], [], []
+        for b in BANDS:
+            sel = [(s, kernel(s["band"], b)) for s in theme_samples if kernel(s["band"], b) > 0]
+            if not sel:
+                raw_n.append(MAX_N)
+                raw_cap.append(20)
+                weight.append(0)
+                continue
+
+            W = sum(k for _, k in sel)
+            weight.append(W)
+
+            # Find rank threshold where we beat opponents
+            n_cov = next((n for n in range(1, MAX_N + 1)
+                          if sum(k for s, k in sel if s["played_rank"] <= n) / W >= COVERAGE), MAX_N)
+            cap = wquantile([s["loss"] for s, _ in sel], [k for _, k in sel], COVERAGE)
+
+            raw_n.append(n_cov)
+            raw_cap.append(cap)
+
+        # Make monotone: stronger players never get looser standards
+        n_fit = pav_nonincreasing(raw_n, weight)
+        cap_fit = pav_nonincreasing(raw_cap, weight)
+
+        theme_calibration[theme_idx] = {
+            "name": theme_name,
+            "n": [round(x, 2) for x in n_fit],
+            "cap": [round(x, 2) for x in cap_fit],
+        }
+
+        # Print summary
+        for i, b in enumerate(BANDS):
+            if weight[i] > 0:
+                print(f"  {b:5d}: n={n_fit[i]:5.1f} cap={cap_fit[i]:6.2f}")
+
+    # Global fallback calibration (for themes with too few samples)
+    raw_n, raw_cap, weight = [], [], []
     for b in BANDS:
         sel = [(s, kernel(s["band"], b)) for s in samples if kernel(s["band"], b) > 0]
         W = sum(k for _, k in sel)
         weight.append(W)
-        lh = sum(s["loss"] * k for s, k in sel) / W
         n_cov = next((n for n in range(1, MAX_N + 1)
                       if sum(k for s, k in sel if s["played_rank"] <= n) / W >= COVERAGE), MAX_N)
         cap = wquantile([s["loss"] for s, _ in sel], [k for _, k in sel], COVERAGE)
-        n_mean = 1
-        for n in range(1, MAX_N + 1):
-            tot = 0.0
-            for s, k in sel:
-                ok = [l for l, r in zip(s["losses"], s["ranks"]) if r <= n]
-                tot += k * sum(ok) / len(ok)
-            if tot / W <= lh:
-                n_mean = n
         raw_n.append(n_cov)
         raw_cap.append(cap)
-        raw_lh.append(lh)
-        raw_nmean.append(n_mean)
     n_fit = pav_nonincreasing(raw_n, weight)
     cap_fit = pav_nonincreasing(raw_cap, weight)
 
-    # Share of real moves that pass, per band and theme (shrunk toward the band's overall share)
+    # Per-band baseline (what typical players do)
     baseline = {}
     for bi, b in enumerate(BANDS):
         n, cap = round(n_fit[bi]), cap_fit[bi]
@@ -163,18 +186,19 @@ def main():
         baseline[str(b)] = table
 
     out = {
-        "bands": [b + 50 for b in BANDS],  # rating at the band's centre
-        "n": [round(x, 2) for x in n_fit],
-        "cap": [round(x, 2) for x in cap_fit],
+        "bands": [b + 50 for b in BANDS],
+        "n": [round(x, 2) for x in n_fit],  # Global fallback
+        "cap": [round(x, 2) for x in cap_fit],  # Global fallback
         "tie": TIE,
         "baseline": {str(int(k) + 50): v for k, v in baseline.items()},
+        "themes": theme_calibration,  # Per-theme calibration
         "samples": len(samples),
     }
     OUT.write_text(json.dumps(out))
-    print("band   L_h  n_mean n(raw) n    cap(raw) cap   pass-rate")
+    print("\nGlobal (fallback):")
+    print("band   n    cap   pass-rate")
     for i, b in enumerate(BANDS):
-        print(f"{b:5d} {raw_lh[i]:5.2f} {raw_nmean[i]:5d} {raw_n[i]:5d} {n_fit[i]:5.1f} {raw_cap[i]:7.2f} {cap_fit[i]:6.2f}  "
-              f"{baseline[str(b)][0][0]:.2f}")
+        print(f"{b:5d} {n_fit[i]:5.1f} {cap_fit[i]:6.2f}  {baseline[str(b)][0][0]:.2f}")
 
 
 if __name__ == "__main__":
