@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Edit",
+      "Write",
+      "Glob",
+      "Read",
+      "Grep"
+    ],
+    "defaultMode": "auto"
+  }
+}
