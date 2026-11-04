@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Opening Trainer</title>
+  <link rel="stylesheet" href="style.css?v=7">
+</head>
+<body>
+  <header>
+    <h1>Trainer</h1>
+    <nav class="tabs">
+      <button id="tab-open" class="tab active">Openings</button>
+      <button id="tab-best" class="tab">Best move</button>
+    </nav>
+    <div class="counts" title="New · Learning · Due for review">
+      <span class="count new" id="count-new">0</span>
+      <span class="count learn" id="count-learn">0</span>
+      <span class="count review" id="count-review">0</span>
+    </div>
+    <div class="menu">
+      <button id="btn-settings" class="link">Rating</button>
+      <button id="btn-backup" class="link">Back up</button>
+      <label class="link">Restore<input type="file" id="file-restore" accept=".json,application/json" hidden></label>
+      <button id="btn-reset" class="link danger">Reset</button>
+    </div>
+  </header>
+
+  <p class="book" id="book" title="Share of your games (weighted by how often players at your rating reach each position) in which every move you have played so far is a card you got right last time"></p>
+
+  <main>
+    <section id="best" hidden>
+      <p class="book" id="best-status"></p>
+      <p class="empty" id="best-empty" hidden></p>
+      <div id="best-trainer" class="trainer-row" hidden>
+        <div class="board-wrap">
+          <div id="best-board" class="board"></div>
+          <svg id="best-arrows" class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+        </div>
+        <div class="panel">
+          <p class="prompt" id="best-prompt"></p>
+          <p class="line" id="best-sub"></p>
+          <div id="best-result" class="result" hidden></div>
+          <div id="best-actions" class="actions"><button id="best-skip">Show answer</button></div>
+          <div class="actions"><button id="best-next" hidden>Next position</button></div>
+          <p class="hint" id="best-hint"></p>
+          <details class="themes">
+            <summary>Your themes</summary>
+            <table>
+              <thead><tr><th>Theme</th><th>Seen</th><th>You</th><th>Typical</th><th>±</th></tr></thead>
+              <tbody id="best-themes"></tbody>
+            </table>
+            <p class="sub">Practice favours themes where you fall furthest below what players at your rating usually manage.</p>
+            <button id="best-rating" class="link">Change rating</button> ·
+            <button id="best-reset" class="link danger">Reset Best Move progress</button>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="trainer" hidden>
+      <div class="board-wrap">
+        <div id="board" class="board"></div>
+        <svg id="arrows" class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+      </div>
+
+      <div class="panel">
+        <p class="prompt" id="prompt"></p>
+        <p class="line" id="line"></p>
+
+        <div id="result" class="result" hidden></div>
+
+        <div id="actions-question" class="actions">
+          <button id="btn-show">Show answer</button>
+        </div>
+
+        <div id="actions-grade" class="actions grades" hidden>
+          <button data-grade="1" class="again">Again<small></small></button>
+          <button data-grade="2" class="hard">Hard<small></small></button>
+          <button data-grade="3" class="good">Good<small></small></button>
+          <button data-grade="4" class="easy">Easy<small></small></button>
+        </div>
+
+        <p class="hint" id="hint">Drag or click a piece to play your move.</p>
+      </div>
+    </section>
+
+    <section id="done" class="done" hidden>
+      <h2>All done for now</h2>
+      <p id="done-text"></p>
+      <button id="btn-done-settings">Change rating</button>
+    </section>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Your rating</h2>
+      <label>Rating
+        <input type="number" id="in-rating" required step="1">
+      </label>
+      <p class="sub" id="opp-range"></p>
+      <label>Number of cards
+        <input type="number" id="in-count" required min="1" step="1">
+      </label>
+      <p class="sub" id="count-note"></p>
+      <label>New cards per day
+        <input type="number" id="in-new" required min="0" step="1">
+      </label>
+      <p class="sub">Positions you have already learned are reviewed whatever rating you enter.</p>
+      <button type="submit" id="btn-start">Start</button>
+    </form>
+  </dialog>
+
+  <script src="vendor/chess.min.js?v=6"></script>
+  <script src="pieces.js?v=6"></script>
+  <script src="data.js?v=6"></script>
+  <script src="srs.js?v=6"></script>
+  <script src="app.js?v=8"></script>
+  <script src="puzzles/manifest.js?v=1"></script>
+  <script src="best.js?v=1"></script>
+</body>
+</html>
