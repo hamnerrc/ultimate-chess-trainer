@@ -8,6 +8,10 @@
       "Read",
       "Grep"
     ],
-    "defaultMode": "auto"
+    "defaultMode": "auto",
+    "deny": [
+      "Read(./web/data.js)",
+      "Read(./web/puzzles/**)"
+    ]
   }
 }
